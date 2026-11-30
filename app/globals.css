@@ -80,7 +80,7 @@
 	--secondary-foreground: rgb(231, 228, 223);
 	--muted: rgb(30, 26, 20);
 	--muted-foreground: rgb(146, 143, 138);
-	--accent: rgb(73, 89, 64);
+	--accent: #495940;
 	--accent-foreground: rgb(255, 255, 255);
 	--destructive: rgb(179, 25, 31);
 	--destructive-foreground: rgb(249, 248, 247);
