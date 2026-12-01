@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Loader2, Mic, MicOff, PhoneOff } from "lucide-react";
 
 import { cn } from "@/lib/utils";
@@ -10,13 +10,27 @@ import { MicSelector } from "@/components/ui/mic-selector";
 import { useAudioStore } from "@/store/audioStore";
 
 function ControlsPanel() {
-	const { connect } = useAudioStore();
+	const audioRef = useRef<HTMLAudioElement>(null);
+	const { connect, disconnect, connectionState, setConnectionState } =
+		useAudioStore();
 
 	const [selectedDevice, setSelectedDevice] = useState<string>("");
 
-	const isConnected = false;
-	const isConnecting = false;
 	const isMuted = false;
+
+	useEffect(() => {
+		// create the AudioContext
+		audioRef.current = new Audio("/sounds/on-start-sound.mp3");
+		audioRef.current.preload = "auto";
+	}, []);
+
+	function playSound() {
+		const audio = audioRef.current;
+		if (!audio) return;
+
+		audio.currentTime = 0;
+		audio.play().catch(console.error);
+	}
 
 	return (
 		<div className="w-full max-w-[90vw] sm:max-w-fit mx-auto transition-all duration-300 ease-in-out">
@@ -30,15 +44,21 @@ function ControlsPanel() {
 				)}
 			>
 				{/* Mic Selector */}
-				<div className="flex-1 sm:flex-none min-w-0 sm:px-2">
+				<div className="flex-1 sm:flex-none min-w-0 sm:px-2 w-50">
 					<MicSelector
 						value={selectedDevice}
 						onValueChange={setSelectedDevice}
 						// Pass global mute state here to reflect UI changes in the selector too
 						muted={false}
-						onMutedChange={() => {}}
-						disabled={isConnecting}
-						className="w-full sm:w-auto"
+						onMutedChange={() =>
+							connectionState === ConnectionState.CONNECTED
+								? disconnect()
+								: connect(selectedDevice || undefined)
+						}
+						disabled={
+							connectionState === ConnectionState.CONNECTING
+						}
+						className="w-4/5"
 					/>
 				</div>
 
@@ -47,7 +67,7 @@ function ControlsPanel() {
 				{/* Action Buttons */}
 				<div className="flex items-center gap-2 shrink-0">
 					{/* 1. MUTE BUTTON (Visible only when Connected) */}
-					{isConnected && (
+					{connectionState === ConnectionState.ERROR && (
 						<Button
 							onClick={() => {}}
 							variant={"secondary"}
@@ -68,10 +88,13 @@ function ControlsPanel() {
 					)}
 
 					{/* 2. CONNECT / DISCONNECT BUTTON */}
-					{!isConnected && !isConnecting ? (
+
+					{connectionState !== ConnectionState.CONNECTING &&
+					connectionState !== ConnectionState.CONNECTED ? (
 						<Button
 							onClick={() => {
-								connect();
+								playSound();
+								connect(selectedDevice || undefined);
 							}}
 							size="lg"
 							className={cn(
@@ -86,8 +109,16 @@ function ControlsPanel() {
 						</Button>
 					) : (
 						<Button
-							onClick={() => {}}
-							disabled={isConnecting}
+							onClick={() => {
+								console.log(disconnect);
+								disconnect();
+								setConnectionState(
+									ConnectionState.DISCONNECTED,
+								);
+							}}
+							disabled={
+								connectionState === ConnectionState.CONNECTING
+							}
 							variant="destructive"
 							size="lg"
 							className={cn(
@@ -97,13 +128,15 @@ function ControlsPanel() {
 								"transition-all duration-300 active:scale-95",
 							)}
 						>
-							{isConnecting ? (
+							{connectionState === ConnectionState.CONNECTING ? (
 								<Loader2 className="h-5 w-5 animate-spin mr-2" />
 							) : (
 								<PhoneOff className="h-5 w-5 mr-2" />
 							)}
 							<span>
-								{isConnecting ? "Connecting..." : "End"}
+								{connectionState === ConnectionState.CONNECTING
+									? "Connecting..."
+									: "End"}
 							</span>
 						</Button>
 					)}

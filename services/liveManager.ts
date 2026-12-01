@@ -1,8 +1,29 @@
+import {
+	base64ToUint8Array,
+	createPCMBlob,
+	decodeAudioData,
+} from "@/lib/audio";
 import { INPUT_SAMPLE_RATE, MODEL, OUTPUT_SAMPLE_RATE } from "@/lib/constants";
-import { GoogleGenAI, Modality } from "@google/genai";
+import {
+	GoogleGenAI,
+	LiveConnectConfig,
+	LiveServerContent,
+	LiveServerMessage,
+	Modality,
+	Session,
+} from "@google/genai";
+
+export interface LiveManagerHandlers {
+	onError?: (message: string) => void;
+	onClose?: (event?: CloseEvent) => void;
+}
 
 export class LiveManager {
-	private ai: GoogleGenAI;
+	private ai: GoogleGenAI | null = null;
+	private aiSession: null | Session = null;
+	private handlers: LiveManagerHandlers;
+	private isClosing = false;
+	private isSessionOpen = false;
 
 	// AudioContext
 	private inputAudioContext: null | AudioContext = null;
@@ -20,83 +41,273 @@ export class LiveManager {
 	// InputSource
 	private inputSource: null | MediaStreamAudioSourceNode = null;
 
-	constructor() {
-		this.ai = new GoogleGenAI({
-			apiKey: process.env.NEXT_PUBLIC_GEMINI_API_KEY,
-			httpOptions: { apiVersion: "v1beta" },
-		});
+	private nextStartTime = 0;
+	private sources = new Set<AudioBufferSourceNode>();
+
+	constructor(handlers: LiveManagerHandlers = {}) {
+		this.handlers = handlers;
+		const apiKey = process.env.NEXT_PUBLIC_GEMINI_API_KEY;
+		if (apiKey) {
+			this.ai = new GoogleGenAI({
+				apiKey,
+				httpOptions: { apiVersion: "v1beta" },
+			});
+		}
 	}
 
-	async startSession() {
-		const config = { responseModalities: [Modality.AUDIO] };
+	async startSession(deviceId?: string) {
+		if (!this.ai) {
+			throw new Error(
+				"Missing NEXT_PUBLIC_GEMINI_API_KEY environment variable.",
+			);
+		}
 
-		await this.ai.live.connect({
-			model: MODEL,
-			callbacks: {
-				onopen: function () {
-					console.debug("Opened");
+		// Clean up any leftover resources from a previous session
+		await this.endSession();
+		this.isClosing = false;
+		this.isSessionOpen = false;
+
+		try {
+			// Initialize AudioContexts within the user-gesture turn
+			this.inputAudioContext = new AudioContext({
+				sampleRate: INPUT_SAMPLE_RATE,
+			});
+			this.outputAudioContext = new AudioContext({
+				sampleRate: OUTPUT_SAMPLE_RATE,
+			});
+
+			if (this.inputAudioContext.state === "suspended") {
+				await this.inputAudioContext.resume();
+			}
+
+			if (this.outputAudioContext.state === "suspended") {
+				await this.outputAudioContext.resume();
+			}
+
+			// Get microphone permission and stream before opening the WebSocket
+			this.stream = await navigator.mediaDevices.getUserMedia({
+				audio: {
+					...(deviceId ? { deviceId: { exact: deviceId } } : {}),
+					channelCount: 1,
+					noiseSuppression: true,
+					autoGainControl: true,
+					echoCancellation: true,
 				},
-				onmessage: function (message) {
-					console.debug(message);
+			});
+
+			// Initialize output GainNode
+			this.outputGainNode = this.outputAudioContext.createGain();
+			this.outputGainNode.connect(this.outputAudioContext.destination);
+
+			// Load AudioWorklet module
+			await this.inputAudioContext.audioWorklet.addModule(
+				"/worklets/audioProcessor.js",
+			);
+
+			const config: LiveConnectConfig = {
+				responseModalities: [Modality.AUDIO],
+				inputAudioTranscription: {},
+				outputAudioTranscription: {},
+			};
+
+			this.aiSession = await this.ai.live.connect({
+				model: MODEL,
+				callbacks: {
+					onopen: () => {
+						this.isSessionOpen = true;
+						console.log("WebSocket connection opened");
+					},
+					onmessage: (message) => {
+						if (message.setupComplete) {
+							console.log("Session ready");
+							return;
+						}
+
+						const content = message.serverContent;
+
+						// if (content?.inputTranscription) {
+						// 	console.log(
+						// 		"User:",
+						// 		content.inputTranscription.text,
+						// 	);
+						// }
+
+						// if (content?.outputTranscription) {
+						// 	console.log("ai: ", content.outputTranscription);
+						// }
+
+						if (content) this.handleMessage.call(this, content);
+					},
+					onerror: (e) => {
+						const msg =
+							e?.message || "Gemini Live WebSocket error.";
+						console.error("Gemini Live error:", e);
+						this.handlers.onError?.(msg);
+					},
+					onclose: (e) => {
+						console.log("Gemini Live closed:", e?.code, e?.reason);
+						const wasClosing = this.isClosing;
+						this.isSessionOpen = false;
+						this.aiSession = null;
+						if (!wasClosing) {
+							if (e && e.code !== 1000 && e.reason) {
+								this.handlers.onError?.(
+									`Connection closed (${e.code}): ${e.reason}`,
+								);
+							}
+							void this.cleanupAudio();
+							this.handlers.onClose?.(e);
+						}
+					},
 				},
-				onerror: function (e) {
-					console.debug("Error:", e.message);
+				config,
+			});
+
+			// Initialize WorkletNode after session is ready
+			this.workletNode = new AudioWorkletNode(
+				this.inputAudioContext,
+				"AudioProcessor",
+				{
+					numberOfInputs: 1,
+					numberOfOutputs: 0,
+					channelCount: 1,
+					channelCountMode: "explicit",
 				},
-				onclose: function (e) {
-					console.debug("Close:", e.reason);
-				},
-			},
-			config: config,
-		});
+			);
 
-		// Initializing the AudioContext.
-		this.inputAudioContext = new AudioContext({
-			sampleRate: INPUT_SAMPLE_RATE,
-		});
-		this.outputAudioContext = new AudioContext({
-			sampleRate: OUTPUT_SAMPLE_RATE,
-		});
+			const sampleRate = this.inputAudioContext.sampleRate;
 
-		if (this.inputAudioContext.state === "suspended")
-			this.inputAudioContext.resume();
+			this.workletNode.port.onmessage = (event) => {
+				const samples = event.data as Float32Array;
+				if (!samples || samples.length === 0) return;
 
-		if (this.outputAudioContext.state === "suspended")
-			this.outputAudioContext.resume();
+				if (!this.isSessionOpen || !this.aiSession) {
+					return;
+				}
 
-		// Getting permission and Initializing the stream
-		this.stream = await navigator.mediaDevices.getUserMedia({
-			audio: {
-				channelCount: 1,
-				noiseSuppression: true,
-				autoGainControl: true,
-				echoCancellation: true,
-			},
-		});
+				const pcmBlob = createPCMBlob(samples, sampleRate);
+				this.aiSession.sendRealtimeInput({
+					audio: pcmBlob,
+				});
+			};
 
-		// Initializing the gainNode via connecting the gainNode and the outputContext
-		this.outputGainNode = this.outputAudioContext.createGain();
-		this.outputGainNode.connect(this.outputAudioContext.destination);
+			this.workletNode.port.onmessageerror = (event) => {
+				console.error("AudioWorklet message error:", event);
+			};
 
-		// Add the AudioWorklet
-		await this.inputAudioContext.audioWorklet.addModule(
-			"/worklets/audioProcessor.js",
+			// Connect microphone stream to worklet
+			this.inputSource = this.inputAudioContext.createMediaStreamSource(
+				this.stream,
+			);
+			this.inputSource.connect(this.workletNode);
+		} catch (error) {
+			await this.endSession();
+			throw error;
+		}
+	}
+
+	async handleMessage(data: LiveServerContent) {
+		const base64Data = data?.modelTurn?.parts?.[0].inlineData?.data;
+
+		if (!base64Data) return;
+
+		await this.playAudioChunk(base64Data);
+
+		return null;
+	}
+
+	async playAudioChunk(audioData: string) {
+		const uInt8Array = base64ToUint8Array(audioData);
+
+		if (!this.outputAudioContext || !this.outputGainNode) return;
+
+		const audioBuffer = await decodeAudioData(
+			uInt8Array,
+			this.outputAudioContext,
+			OUTPUT_SAMPLE_RATE,
+			1,
 		);
 
-		// Initializing the workletNode
-		this.workletNode = new AudioWorkletNode(
-			this.inputAudioContext,
-			"AudioProcessor",
-		);
+		if (this.nextStartTime < this.outputAudioContext.currentTime) {
+			this.nextStartTime = this.outputAudioContext.currentTime;
+		}
 
-		this.workletNode.port.onmessage = (message) => {
-			console.log("Got meesage from the worklet: ", message.data);
-		};
+		const source = this.outputAudioContext.createBufferSource();
 
-		// Connecting to stream
-		this.inputSource = this.inputAudioContext.createMediaStreamSource(
-			this.stream,
-		);
+		source.buffer = audioBuffer;
 
-		this.inputSource.connect(this.workletNode);
+		source.connect(this.outputGainNode);
+		source.start(this.nextStartTime);
+
+		this.nextStartTime += audioBuffer.duration;
+
+		source.addEventListener("ended", () => {
+			this.sources.delete(source);
+		});
+
+		this.sources.add(source);
+	}
+
+	private async cleanupAudio() {
+		if (this.workletNode) {
+			this.workletNode.port.onmessage = null;
+			this.workletNode.port.onmessageerror = null;
+			this.workletNode.disconnect();
+			this.workletNode = null;
+		}
+
+		if (this.inputSource) {
+			this.inputSource.disconnect();
+			this.inputSource = null;
+		}
+
+		if (this.stream) {
+			this.stream.getTracks().forEach((track) => track.stop());
+			this.stream = null;
+		}
+
+		if (this.outputGainNode) {
+			this.outputGainNode.disconnect();
+			this.outputGainNode = null;
+		}
+
+		if (
+			this.inputAudioContext &&
+			this.inputAudioContext.state !== "closed"
+		) {
+			await this.inputAudioContext.close();
+		}
+		this.inputAudioContext = null;
+
+		if (
+			this.outputAudioContext &&
+			this.outputAudioContext.state !== "closed"
+		) {
+			await this.outputAudioContext.close();
+		}
+		this.outputAudioContext = null;
+	}
+
+	async endSession() {
+		this.isClosing = true;
+		const wasOpen = this.isSessionOpen;
+		this.isSessionOpen = false;
+		await this.cleanupAudio();
+
+		if (this.aiSession) {
+			if (wasOpen) {
+				try {
+					this.aiSession.sendRealtimeInput({ audioStreamEnd: true });
+				} catch (err) {
+					console.warn("Failed to send audioStreamEnd:", err);
+				}
+			}
+			try {
+				this.aiSession.close();
+			} catch (err) {
+				console.warn("Failed to close Gemini Live session:", err);
+			}
+			this.aiSession = null;
+		}
 	}
 }

@@ -1,4 +1,3 @@
-import { INPUT_SAMPLE_RATE } from "@/lib/constants";
 import { LiveManager } from "@/services/liveManager";
 import { ConnectionState } from "@/types";
 import { create } from "zustand";
@@ -9,9 +8,10 @@ interface IAudioStore {
 	liveManager: LiveManager | null;
 	error: null | string[];
 
-	mediaStream: MediaStream | null;
+	setConnectionState: (state: ConnectionState) => void;
 
-	connect: (state: IAudioStore) => Promise<void>;
+	disconnect: () => Promise<void>;
+	connect: (deviceId?: string) => Promise<void>; // Since the UI, the device ID.
 }
 
 export const useAudioStore = create<IAudioStore>()(
@@ -19,9 +19,12 @@ export const useAudioStore = create<IAudioStore>()(
 		connectionState: ConnectionState.DISCONNECTED,
 		liveManager: null,
 		error: null,
-		mediaStream: null,
 
-		connect: async () => {
+		setConnectionState: (state: ConnectionState) => {
+			set({ connectionState: state });
+		},
+
+		connect: async (deviceId?: string) => {
 			const state = get();
 
 			if (
@@ -30,31 +33,54 @@ export const useAudioStore = create<IAudioStore>()(
 			)
 				return;
 
-			set({ error: null });
-
-			// Getting Mic Permission and creating the audio stream
-			try {
-				state.mediaStream = await navigator.mediaDevices.getUserMedia({
-					audio: {
-						// sampleRate: INPUT_SAMPLE_RATE,
-						channelCount: 1,
-						noiseSuppression: true,
-						echoCancellation: true,
-						autoGainControl: true,
-					},
-				});
-			} catch {
-				set({ error: ["Microphone permission denied."] });
-			}
+			set({ connectionState: ConnectionState.CONNECTING, error: null });
 
 			let manager = state.liveManager;
 			if (!manager) {
-				manager = new LiveManager();
+				manager = new LiveManager({
+					onError: (message) => {
+						set((prev) => ({
+							connectionState: ConnectionState.ERROR,
+							error: prev.error
+								? [...prev.error, message]
+								: [message],
+						}));
+					},
+					onClose: () => {
+						set((prev) => ({
+							connectionState:
+								prev.connectionState === ConnectionState.ERROR
+									? ConnectionState.ERROR
+									: ConnectionState.DISCONNECTED,
+						}));
+					},
+				});
 				set({ liveManager: manager });
 			}
 
-			manager.startSession();
-			return;
+			try {
+				await manager.startSession(deviceId);
+				set({ connectionState: ConnectionState.CONNECTED });
+			} catch (err) {
+				const message =
+					err instanceof Error
+						? err.message
+						: "Failed to connect to Gemini Live session.";
+				console.error("Connection failed:", err);
+				set({
+					connectionState: ConnectionState.ERROR,
+					error: [message],
+				});
+			}
+		},
+
+		disconnect: async () => {
+			const state = get();
+
+			if (state.connectionState === ConnectionState.DISCONNECTED) return;
+
+			await state.liveManager?.endSession();
+			set({ connectionState: ConnectionState.DISCONNECTED });
 		},
 	})),
 );
