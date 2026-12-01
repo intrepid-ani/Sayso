@@ -8,7 +8,6 @@ import {
 	GoogleGenAI,
 	LiveConnectConfig,
 	LiveServerContent,
-	LiveServerMessage,
 	Modality,
 	Session,
 } from "@google/genai";
@@ -136,6 +135,10 @@ export class LiveManager {
 						// 	console.log("ai: ", content.outputTranscription);
 						// }
 
+						if (content?.interrupted) {
+							this.stopAudio();
+						}
+
 						if (content) this.handleMessage.call(this, content);
 					},
 					onerror: (e) => {
@@ -246,6 +249,19 @@ export class LiveManager {
 		});
 
 		this.sources.add(source);
+	}
+
+	private async stopAudio() {
+		this.sources.forEach((source) => {
+			try {
+				source.stop();
+			} catch {}
+		});
+
+		this.sources.clear();
+
+		if (this.outputAudioContext?.currentTime)
+			this.nextStartTime = this.outputAudioContext?.currentTime;
 	}
 
 	private async cleanupAudio() {
