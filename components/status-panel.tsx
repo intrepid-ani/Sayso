@@ -1,18 +1,21 @@
 "use client";
 
 import { cn } from "@/lib/utils";
+import { useAudioStore } from "@/store/audioStore";
 import { ConnectionState } from "@/types";
 import { AlertCircle } from "lucide-react";
 
 function StatusPanel() {
-	const isConnected = true;
-	const isConnecting = false;
-	const error = false;
+	const { error, connectionState } = useAudioStore();
+
+	const isConnected = connectionState === ConnectionState.CONNECTED;
+	const isConnecting = connectionState === ConnectionState.CONNECTING;
+	const hasError = error && error?.length > 0;
 
 	return (
 		<div className="absolute top-6 left-0 right-0 flex flex-col items-center gap-4 z-20 pointer-events-none">
 			{/* Error Toast */}
-			{error && (
+			{hasError && (
 				<div className="bg-red-50 text-red-600 dark:bg-red-500/10 dark:text-red-400 px-4 py-2 rounded-full text-sm border border-red-200 dark:border-red-500/20 flex items-center gap-2 shadow-lg animate-in fade-in slide-in-from-top-4 pointer-events-auto">
 					<AlertCircle size={16} /> {error}
 				</div>

@@ -7,11 +7,13 @@ interface IAudioStore {
 	connectionState: ConnectionState;
 	liveManager: LiveManager | null;
 	error: null | string[];
+	isMuted: boolean;
+	toggleMuted: () => void;
 
 	setConnectionState: (state: ConnectionState) => void;
 
 	disconnect: () => Promise<void>;
-	connect: (deviceId?: string) => Promise<void>; // Since the UI, the device ID.
+	connect: (deviceId?: string) => Promise<void>; // Since the UI knows the device ID.
 }
 
 export const useAudioStore = create<IAudioStore>()(
@@ -19,6 +21,19 @@ export const useAudioStore = create<IAudioStore>()(
 		connectionState: ConnectionState.DISCONNECTED,
 		liveManager: null,
 		error: null,
+		isMuted: false,
+
+		toggleMuted: () => {
+			const state = get();
+
+			const prevIsMuted = !state.isMuted;
+
+			set({
+				isMuted: prevIsMuted,
+			});
+
+			state.liveManager?.setMuted(prevIsMuted);
+		},
 
 		setConnectionState: (state: ConnectionState) => {
 			set({ connectionState: state });
@@ -54,6 +69,10 @@ export const useAudioStore = create<IAudioStore>()(
 									: ConnectionState.DISCONNECTED,
 						}));
 					},
+
+					onStateChange(state) {
+						set({ connectionState: state });
+					},
 				});
 				set({ liveManager: manager });
 			}
@@ -80,7 +99,6 @@ export const useAudioStore = create<IAudioStore>()(
 			if (state.connectionState === ConnectionState.DISCONNECTED) return;
 
 			await state.liveManager?.endSession();
-			set({ connectionState: ConnectionState.DISCONNECTED });
 		},
 	})),
 );

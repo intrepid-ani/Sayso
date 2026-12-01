@@ -10,22 +10,34 @@ import { MicSelector } from "@/components/ui/mic-selector";
 import { useAudioStore } from "@/store/audioStore";
 
 function ControlsPanel() {
-	const audioRef = useRef<HTMLAudioElement>(null);
-	const { connect, disconnect, connectionState, setConnectionState } =
+	const onStartAudioRef = useRef<HTMLAudioElement>(null);
+	const onStopAudioRef = useRef<HTMLAudioElement>(null);
+	const { connect, disconnect, connectionState, isMuted, toggleMuted } =
 		useAudioStore();
 
 	const [selectedDevice, setSelectedDevice] = useState<string>("");
 
-	const isMuted = false;
+	// const isMuted = false;
 
 	useEffect(() => {
 		// create the AudioContext
-		audioRef.current = new Audio("/sounds/on-start-sound.mp3");
-		audioRef.current.preload = "auto";
+		onStartAudioRef.current = new Audio("/sounds/on-start-sound.mp3");
+		onStartAudioRef.current.preload = "auto";
+
+		onStopAudioRef.current = new Audio("/sounds/on-stop-sound.mp3");
+		onStopAudioRef.current.preload = "auto";
 	}, []);
 
-	function playSound() {
-		const audio = audioRef.current;
+	function playOnStartSound() {
+		const audio = onStartAudioRef.current;
+		if (!audio) return;
+
+		audio.currentTime = 0;
+		audio.play().catch(console.error);
+	}
+
+	function playOnStopSound() {
+		const audio = onStopAudioRef.current;
 		if (!audio) return;
 
 		audio.currentTime = 0;
@@ -49,12 +61,10 @@ function ControlsPanel() {
 						value={selectedDevice}
 						onValueChange={setSelectedDevice}
 						// Pass global mute state here to reflect UI changes in the selector too
-						muted={false}
-						onMutedChange={() =>
-							connectionState === ConnectionState.CONNECTED
-								? disconnect()
-								: connect(selectedDevice || undefined)
-						}
+						muted={isMuted}
+						onMutedChange={() => {
+							toggleMuted();
+						}}
 						disabled={
 							connectionState === ConnectionState.CONNECTING
 						}
@@ -93,8 +103,8 @@ function ControlsPanel() {
 					connectionState !== ConnectionState.CONNECTED ? (
 						<Button
 							onClick={() => {
-								playSound();
 								connect(selectedDevice || undefined);
+								playOnStartSound();
 							}}
 							size="lg"
 							className={cn(
@@ -110,11 +120,8 @@ function ControlsPanel() {
 					) : (
 						<Button
 							onClick={() => {
-								console.log(disconnect);
 								disconnect();
-								setConnectionState(
-									ConnectionState.DISCONNECTED,
-								);
+								playOnStopSound();
 							}}
 							disabled={
 								connectionState === ConnectionState.CONNECTING

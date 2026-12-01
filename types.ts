@@ -18,14 +18,15 @@ export interface AudioVolume {
 }
 
 export interface LiveManagerCallbacks {
-	onStateChange: (state: ConnectionState) => void;
-	onTranscript: (
+	onStateChange?: (state: ConnectionState) => void;
+	onTranscript?: (
 		sender: "user" | "model",
 		text: string,
 		isPartial: boolean,
 	) => void;
-	onAudioLevel: (level: number, type: "input" | "output") => void;
-	onError: (error: string) => void;
+	onAudioLevel?: (level: number, type: "input" | "output") => void;
+	onError?: (error: string) => void;
+	onClose?: (event?: CloseEvent) => void;
 }
 
 export interface ConnectConfig {

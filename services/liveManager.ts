@@ -4,6 +4,7 @@ import {
 	decodeAudioData,
 } from "@/lib/audio";
 import { INPUT_SAMPLE_RATE, MODEL, OUTPUT_SAMPLE_RATE } from "@/lib/constants";
+import { ConnectionState, LiveManagerCallbacks } from "@/types";
 import {
 	GoogleGenAI,
 	LiveConnectConfig,
@@ -12,15 +13,10 @@ import {
 	Session,
 } from "@google/genai";
 
-export interface LiveManagerHandlers {
-	onError?: (message: string) => void;
-	onClose?: (event?: CloseEvent) => void;
-}
-
 export class LiveManager {
 	private ai: GoogleGenAI | null = null;
 	private aiSession: null | Session = null;
-	private handlers: LiveManagerHandlers;
+	private handlers: LiveManagerCallbacks;
 	private isClosing = false;
 	private isSessionOpen = false;
 
@@ -43,7 +39,7 @@ export class LiveManager {
 	private nextStartTime = 0;
 	private sources = new Set<AudioBufferSourceNode>();
 
-	constructor(handlers: LiveManagerHandlers = {}) {
+	constructor(handlers: LiveManagerCallbacks = {}) {
 		this.handlers = handlers;
 		const apiKey = process.env.NEXT_PUBLIC_GEMINI_API_KEY;
 		if (apiKey) {
@@ -117,9 +113,13 @@ export class LiveManager {
 						console.log("WebSocket connection opened");
 					},
 					onmessage: (message) => {
-						if (message.setupComplete) {
-							console.log("Session ready");
-							return;
+						if (
+							message.setupComplete &&
+							this.handlers.onStateChange
+						) {
+							this.handlers?.onStateChange(
+								ConnectionState.CONNECTED,
+							);
 						}
 
 						const content = message.serverContent;
@@ -145,6 +145,7 @@ export class LiveManager {
 						const msg =
 							e?.message || "Gemini Live WebSocket error.";
 						console.error("Gemini Live error:", e);
+						this.handlers.onStateChange?.(ConnectionState.ERROR);
 						this.handlers.onError?.(msg);
 					},
 					onclose: (e) => {
@@ -203,9 +204,17 @@ export class LiveManager {
 				this.stream,
 			);
 			this.inputSource.connect(this.workletNode);
-		} catch (error) {
+		} catch (err) {
+			const msg =
+				err instanceof Error && err.message
+					? err.message
+					: "Something went wrong!";
+
 			await this.endSession();
-			throw error;
+			this.handlers.onStateChange?.(ConnectionState.ERROR);
+			this.handlers.onError?.(msg);
+
+			console.log("Error in startSessionMethod", err);
 		}
 	}
 
@@ -324,6 +333,19 @@ export class LiveManager {
 				console.warn("Failed to close Gemini Live session:", err);
 			}
 			this.aiSession = null;
+		}
+
+		if (this.handlers.onStateChange)
+			this.handlers.onStateChange(ConnectionState.DISCONNECTED);
+	}
+
+	setMuted(isMuted: boolean) {
+		// this.isMuted = isMuted;
+
+		if (this.stream) {
+			this.stream.getTracks().forEach((track) => {
+				track.enabled = !isMuted;
+			});
 		}
 	}
 }
