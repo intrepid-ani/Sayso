@@ -3,10 +3,13 @@
 import Image from "next/image";
 import { Orb } from "@/components/ui/orb";
 import { LiveWaveform } from "./ui/live-waveform";
+import { useAudioStore } from "@/store/audioStore";
+import { ConnectionState } from "@/types";
 
 function VisualizationPanel() {
-	const isConnected = true;
-	const isConnecting = false;
+	const { connectionState, isMuted } = useAudioStore();
+	const isConnected = connectionState === ConnectionState.CONNECTED;
+	const isConnecting = connectionState === ConnectionState.CONNECTING;
 	const agentState = "talking";
 
 	// Logic to pulsate the logo based on output volume
@@ -32,7 +35,7 @@ function VisualizationPanel() {
 				{/* The Center Logo */}
 				<div className="absolute inset-0 z-20 flex items-center justify-center pointer-events-none">
 					<div
-						className="relative w-12 h-12 sm:w-32 sm:h-32 rounded-full overflow-hidden shadow-2xl transition-transform duration-100 ease-out will-change-transform bg-black/20 backdrop-blur-sm border border-white/10"
+						className="relative w-12 h-12 sm:w-32 sm:h-32 rounded-full overflow-hidden shadow-2xl transition-transform duration-100 ease-out will-change-transform bg-white/5 backdrop-blur-sm"
 						style={{
 							transform: `scale(${logoScale})`,
 						}}
@@ -42,7 +45,7 @@ function VisualizationPanel() {
 						<Image
 							height={300}
 							width={300}
-							src="/logo.png"
+							src="/icon.png"
 							alt="Agent Logo"
 							className="w-full h-full object-cover"
 						/>
@@ -52,7 +55,7 @@ function VisualizationPanel() {
 
 			<div className="h-24 w-full max-w-xs sm:max-w-md flex items-center justify-center mt-8 opacity-80 z-10">
 				<LiveWaveform
-					active={isConnected}
+					active={isConnected && !isMuted}
 					processing={isConnecting}
 					mode="static"
 					barColor={"#fff"}

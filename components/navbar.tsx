@@ -54,16 +54,6 @@ export function Navbar() {
 					href="/"
 					className="absolute left-1/2 -translate-x-1/2 flex items-center gap-3"
 				>
-					<div className="relative h-11 w-11 overflow-hidden rounded-md">
-						<Image
-							src="/logo.png"
-							alt="Sayso AI"
-							fill
-							className="object-contain"
-							priority
-						/>
-					</div>
-
 					<span className="text-lg md:text-xl font-semibold tracking-tight">
 						Say
 						<span className="text-primary">so</span> AI

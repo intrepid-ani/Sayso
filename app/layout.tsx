@@ -20,7 +20,7 @@ const fontMono = IBM_Plex_Mono({
 });
 const TITLE = "Sayso AI";
 const DESCRIPTION = "Learn languages by speaking";
-const BASE_URL = "0.0.0.0";
+const BASE_URL = "http://localhost:3000";
 
 export const metadata: Metadata = {
 	// metadataBase: new URL(BASE_URL),

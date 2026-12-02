@@ -13,20 +13,11 @@ import {
 
 import { cleanText } from "@/lib/utils";
 import SidebarHeader from "./sidebar-header";
+import { useAudioStore } from "@/store/audioStore";
 
 function RightSidebar() {
-	const items: any[] = [
-		{
-			text: "Hii",
-			isPartial: false,
-			sender: "user",
-		},
-		{
-			text: "I'm Sayso AI Assistant",
-			isPartial: false,
-			sender: "assistant",
-		},
-	];
+	const { transcripts: items } = useAudioStore();
+
 	return (
 		<aside className="flex h-full w-full flex-col bg-sidebar text-sidebar-foreground">
 			{/* Header */}
