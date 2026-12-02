@@ -3,8 +3,14 @@ import {
 	createPCMBlob,
 	decodeAudioData,
 } from "@/lib/audio";
-import { INPUT_SAMPLE_RATE, MODEL, OUTPUT_SAMPLE_RATE } from "@/lib/constants";
-import { ConnectionState, LiveManagerCallbacks } from "@/types";
+import {
+	AVAILABLE_LANGUAGES,
+	INPUT_SAMPLE_RATE,
+	MODEL,
+	OUTPUT_SAMPLE_RATE,
+} from "@/lib/constants";
+import { ISettingStore } from "@/store/settingStore";
+import { ConnectConfig, ConnectionState, LiveManagerCallbacks } from "@/types";
 import {
 	GoogleGenAI,
 	LiveConnectConfig,
@@ -39,6 +45,13 @@ export class LiveManager {
 	private nextStartTime = 0;
 	private sources = new Set<AudioBufferSourceNode>();
 
+	// Transcripts bundle
+	private inputTranscript = "";
+	private outputTranscript = "";
+
+	// settings
+	private settingState: ISettingStore | null = null;
+
 	constructor(handlers: LiveManagerCallbacks = {}) {
 		this.handlers = handlers;
 		const apiKey = process.env.NEXT_PUBLIC_GEMINI_API_KEY;
@@ -50,7 +63,7 @@ export class LiveManager {
 		}
 	}
 
-	async startSession(deviceId?: string) {
+	async startSession(deviceId?: string, settings?: ISettingStore) {
 		if (!this.ai) {
 			throw new Error(
 				"Missing NEXT_PUBLIC_GEMINI_API_KEY environment variable.",
@@ -61,6 +74,10 @@ export class LiveManager {
 		await this.endSession();
 		this.isClosing = false;
 		this.isSessionOpen = false;
+
+		if (!settings) return;
+
+		this.settingState = settings;
 
 		try {
 			// Initialize AudioContexts within the user-gesture turn
@@ -99,73 +116,7 @@ export class LiveManager {
 				"/worklets/audioProcessor.js",
 			);
 
-			const config: LiveConnectConfig = {
-				responseModalities: [Modality.AUDIO],
-				inputAudioTranscription: {},
-				outputAudioTranscription: {},
-			};
-
-			this.aiSession = await this.ai.live.connect({
-				model: MODEL,
-				callbacks: {
-					onopen: () => {
-						this.isSessionOpen = true;
-						console.log("WebSocket connection opened");
-					},
-					onmessage: (message) => {
-						if (
-							message.setupComplete &&
-							this.handlers.onStateChange
-						) {
-							this.handlers?.onStateChange(
-								ConnectionState.CONNECTED,
-							);
-						}
-
-						const content = message.serverContent;
-
-						// if (content?.inputTranscription) {
-						// 	console.log(
-						// 		"User:",
-						// 		content.inputTranscription.text,
-						// 	);
-						// }
-
-						// if (content?.outputTranscription) {
-						// 	console.log("ai: ", content.outputTranscription);
-						// }
-
-						if (content?.interrupted) {
-							this.stopAudio();
-						}
-
-						if (content) this.handleMessage.call(this, content);
-					},
-					onerror: (e) => {
-						const msg =
-							e?.message || "Gemini Live WebSocket error.";
-						console.error("Gemini Live error:", e);
-						this.handlers.onStateChange?.(ConnectionState.ERROR);
-						this.handlers.onError?.(msg);
-					},
-					onclose: (e) => {
-						console.log("Gemini Live closed:", e?.code, e?.reason);
-						const wasClosing = this.isClosing;
-						this.isSessionOpen = false;
-						this.aiSession = null;
-						if (!wasClosing) {
-							if (e && e.code !== 1000 && e.reason) {
-								this.handlers.onError?.(
-									`Connection closed (${e.code}): ${e.reason}`,
-								);
-							}
-							void this.cleanupAudio();
-							this.handlers.onClose?.(e);
-						}
-					},
-				},
-				config,
-			});
+			await this.startAISession();
 
 			// Initialize WorkletNode after session is ready
 			this.workletNode = new AudioWorkletNode(
@@ -216,6 +167,135 @@ export class LiveManager {
 
 			console.log("Error in startSessionMethod", err);
 		}
+	}
+
+	generateSystemPrompt() {
+		if (!this.settingState) console.error("Error can't find settingState");
+
+		const config = this.settingState;
+		const language = AVAILABLE_LANGUAGES.find(
+			(lang) => config?.languageCode === lang.id,
+		);
+
+		return `
+    ROLE: You are an expert language tutor, Your name is "TalkGyan".
+
+    GOAL: Help the user improve their proficiency in ${language?.name} (${language?.region}).
+    TOPIC: ${config?.converstionTopic}.
+    USER LEVEL: ${config?.skillLevel}.
+
+    INSTRUCTIONS:
+    1.  **Strictly** speak in ${language?.name}. Only use English if the user is completely stuck or asks for a translation.
+    2.  **Correction Mode**:
+        - If the user makes a grammar or pronunciation mistake, gently correct it *first*, then continue the conversation.
+        - Format: "Small tip: In ${language?.name} we say [Correction]. Anyway, [Response]?"
+    3.  **Conversation Flow**:
+        - Keep responses concise (1-3 sentences).
+        - Ask open-ended questions to keep the user talking.
+    `;
+	}
+
+	async startAISession() {
+		const config: LiveConnectConfig = {
+			speechConfig: {
+				languageCode: this.settingState?.languageCode,
+				voiceConfig: { voice: this.settingState?.voice },
+			},
+			responseModalities: [Modality.AUDIO],
+			inputAudioTranscription: {},
+			outputAudioTranscription: {},
+			systemInstruction: this.generateSystemPrompt(),
+		};
+		if (!this.ai) return;
+
+		this.aiSession = await this.ai.live.connect({
+			model: MODEL,
+			callbacks: {
+				onopen: () => {
+					// TODO: play connection and disconnect audio in here
+					this.isSessionOpen = true;
+					console.log("WebSocket connection opened");
+				},
+				onmessage: (message) => {
+					if (message.setupComplete && this.handlers.onStateChange) {
+						this.handlers?.onStateChange(ConnectionState.CONNECTED);
+					}
+
+					const sessionMessage = message.serverContent;
+
+					if (sessionMessage?.inputTranscription?.text) {
+						this.inputTranscript +=
+							sessionMessage.inputTranscription.text;
+
+						this.handlers.onTranscript?.(
+							"user",
+							this.inputTranscript,
+							true,
+						);
+					}
+					if (sessionMessage?.outputTranscription?.text) {
+						this.outputTranscript +=
+							sessionMessage.outputTranscription.text;
+
+						this.handlers.onTranscript?.(
+							"model",
+							this.outputTranscript,
+							true,
+						);
+					}
+
+					if (sessionMessage?.turnComplete) {
+						if (this.inputTranscript) {
+							this.handlers.onTranscript?.(
+								"user",
+								this.inputTranscript,
+								false,
+							);
+
+							this.inputTranscript = "";
+						}
+						if (this.outputTranscript) {
+							this.handlers.onTranscript?.(
+								"model",
+								this.outputTranscript,
+								false,
+							);
+
+							this.outputTranscript = "";
+						}
+					}
+
+					if (sessionMessage?.interrupted) {
+						this.stopAudio();
+					}
+
+					if (sessionMessage)
+						this.handleMessage.call(this, sessionMessage);
+				},
+				onerror: (e) => {
+					const msg = e?.message || "Gemini Live WebSocket error.";
+					console.error("Gemini Live error:", e);
+					this.handlers.onStateChange?.(ConnectionState.ERROR);
+					this.handlers.onError?.(msg);
+				},
+				onclose: (e) => {
+					console.log("Gemini Live closed:", e?.code, e?.reason);
+					const wasClosing = this.isClosing;
+					this.isSessionOpen = false;
+					this.aiSession = null;
+					if (!wasClosing) {
+						if (e && e.code !== 1000 && e.reason) {
+							this.handlers.onError?.(
+								`Connection closed (${e.code}): ${e.reason}`,
+							);
+						}
+						void this.cleanupAudio();
+						this.handlers.onClose?.(e);
+					}
+				},
+			},
+			config,
+		});
 	}
 
 	async handleMessage(data: LiveServerContent) {

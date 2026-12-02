@@ -30,6 +30,7 @@ import {
 	AVAILABLE_TOPICS,
 } from "@/lib/constants";
 import SidebarHeader from "./sidebar-header";
+import { useSettingStore } from "@/store/settingStore";
 
 function SectionLabel({
 	icon: Icon,
@@ -56,6 +57,17 @@ function LeftSidebar() {
 		disabled && "opacity-50 cursor-not-allowed",
 	);
 
+	const {
+		converstionTopic,
+		languageCode,
+		setConverstaionTopic,
+		setLanguage,
+		setVoice,
+		voice,
+		setSkillLevel,
+		skillLevel,
+	} = useSettingStore();
+
 	return (
 		<aside className="flex h-full w-full flex-col bg-sidebar text-sidebar-foreground">
 			{/* Header */}
@@ -66,8 +78,8 @@ function LeftSidebar() {
 				<div>
 					<SectionLabel icon={Globe}>Launguage</SectionLabel>
 					<Select
-						value={""}
-						onValueChange={() => {}}
+						value={languageCode}
+						onValueChange={setLanguage}
 						disabled={disabled}
 					>
 						<SelectTrigger className={triggerClass}>
@@ -98,8 +110,8 @@ function LeftSidebar() {
 						Skill Level
 					</SectionLabel>
 					<Select
-						value={""}
-						onValueChange={() => {}}
+						value={skillLevel}
+						onValueChange={setSkillLevel}
 						disabled={disabled}
 					>
 						<SelectTrigger className={triggerClass}>
@@ -125,8 +137,8 @@ function LeftSidebar() {
 						Conversation Topic
 					</SectionLabel>
 					<Select
-						value={""}
-						onValueChange={() => {}}
+						value={converstionTopic}
+						onValueChange={setConverstaionTopic}
 						disabled={disabled}
 					>
 						<SelectTrigger className={triggerClass}>
@@ -146,8 +158,8 @@ function LeftSidebar() {
 				<div>
 					<SectionLabel icon={Mic}>AI Voice Persona</SectionLabel>
 					<Select
-						value={""}
-						onValueChange={() => {}}
+						value={voice}
+						onValueChange={setVoice}
 						disabled={disabled}
 					>
 						<SelectTrigger className={triggerClass}>

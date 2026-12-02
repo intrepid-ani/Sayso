@@ -1,7 +1,8 @@
 import { LiveManager } from "@/services/liveManager";
-import { ConnectionState } from "@/types";
+import { ConnectionState, TranscriptItem } from "@/types";
 import { create } from "zustand";
 import { devtools } from "zustand/middleware";
+import { useSettingStore } from "./settingStore";
 
 interface IAudioStore {
 	connectionState: ConnectionState;
@@ -9,6 +10,8 @@ interface IAudioStore {
 	error: null | string[];
 	isMuted: boolean;
 	toggleMuted: () => void;
+
+	transcripts: TranscriptItem[];
 
 	setConnectionState: (state: ConnectionState) => void;
 
@@ -22,6 +25,7 @@ export const useAudioStore = create<IAudioStore>()(
 		liveManager: null,
 		error: null,
 		isMuted: false,
+		transcripts: [],
 
 		toggleMuted: () => {
 			const state = get();
@@ -69,16 +73,48 @@ export const useAudioStore = create<IAudioStore>()(
 									: ConnectionState.DISCONNECTED,
 						}));
 					},
-
 					onStateChange(state) {
 						set({ connectionState: state });
+					},
+					onTranscript(sender, text, isPartial) {
+						set((prev) => {
+							const newTranscript = [...prev.transcripts];
+
+							const isExisting = newTranscript.findLastIndex(
+								(item) => {
+									return (
+										item.sender === sender && item.isPartial
+									);
+								},
+							);
+
+							if (isExisting !== -1) {
+								newTranscript[isExisting] = {
+									...newTranscript[isExisting],
+									isPartial,
+									text,
+								};
+							} else {
+								newTranscript.push({
+									id: crypto.randomUUID(),
+									sender,
+									text,
+									isPartial,
+								});
+							}
+
+							console.log("trans: ", prev.transcripts);
+
+							return { transcripts: newTranscript };
+						});
 					},
 				});
 				set({ liveManager: manager });
 			}
 
 			try {
-				await manager.startSession(deviceId);
+				const settings = useSettingStore.getState();
+				await manager.startSession(deviceId, settings);
 				set({ connectionState: ConnectionState.CONNECTED });
 			} catch (err) {
 				const message =
