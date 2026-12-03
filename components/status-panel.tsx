@@ -1,12 +1,12 @@
 "use client";
 
 import { cn } from "@/lib/utils";
-import { useAudioStore } from "@/store/audioStore";
+import { useAppStore } from "@/store/mainStore";
 import { ConnectionState } from "@/types";
 import { AlertCircle } from "lucide-react";
 
 function StatusPanel() {
-	const { error, connectionState } = useAudioStore();
+	const { error, connectionState } = useAppStore();
 
 	const isConnected = connectionState === ConnectionState.CONNECTED;
 	const isConnecting = connectionState === ConnectionState.CONNECTING;

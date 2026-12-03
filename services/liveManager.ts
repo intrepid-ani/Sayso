@@ -9,8 +9,8 @@ import {
 	MODEL,
 	OUTPUT_SAMPLE_RATE,
 } from "@/lib/constants";
-import { ISettingStore } from "@/store/settingStore";
-import { ConnectConfig, ConnectionState, LiveManagerCallbacks } from "@/types";
+import { ISettingStore } from "@/store/types";
+import { ConnectionState, LiveManagerCallbacks } from "@/types";
 import {
 	GoogleGenAI,
 	LiveConnectConfig,
@@ -52,12 +52,14 @@ export class LiveManager {
 	// settings
 	private settingState: ISettingStore | null = null;
 
-	constructor(handlers: LiveManagerCallbacks = {}) {
+	constructor(handlers: LiveManagerCallbacks = {}, token: string) {
 		this.handlers = handlers;
-		const apiKey = process.env.NEXT_PUBLIC_GEMINI_API_KEY;
-		if (apiKey) {
+
+		console.log(token);
+
+		if (token) {
 			this.ai = new GoogleGenAI({
-				apiKey,
+				apiKey: token,
 				httpOptions: { apiVersion: "v1beta" },
 			});
 		}
@@ -177,7 +179,7 @@ export class LiveManager {
 			(lang) => config?.languageCode === lang.id,
 		);
 
-		return `
+		const sys = `
     ROLE: You are an expert language tutor, Your name is "TalkGyan".
 
     GOAL: Help the user improve their proficiency in ${language?.name} (${language?.region}).
@@ -193,6 +195,10 @@ export class LiveManager {
         - Keep responses concise (1-3 sentences).
         - Ask open-ended questions to keep the user talking.
     `;
+
+		console.log(sys);
+
+		return sys;
 	}
 
 	async startAISession() {

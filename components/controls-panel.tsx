@@ -7,13 +7,13 @@ import { cn } from "@/lib/utils";
 import { ConnectionState } from "@/types";
 import { Button } from "@/components/ui/button";
 import { MicSelector } from "@/components/ui/mic-selector";
-import { useAudioStore } from "@/store/audioStore";
+import { useAppStore } from "@/store/mainStore";
 
 function ControlsPanel() {
 	const onStartAudioRef = useRef<HTMLAudioElement>(null);
 	const onStopAudioRef = useRef<HTMLAudioElement>(null);
 	const { connect, disconnect, connectionState, isMuted, toggleMuted } =
-		useAudioStore();
+		useAppStore();
 
 	const [selectedDevice, setSelectedDevice] = useState<string>("");
 

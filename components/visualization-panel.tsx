@@ -3,11 +3,11 @@
 import Image from "next/image";
 import { Orb } from "@/components/ui/orb";
 import { LiveWaveform } from "./ui/live-waveform";
-import { useAudioStore } from "@/store/audioStore";
+import { useAppStore } from "@/store/mainStore";
 import { ConnectionState } from "@/types";
 
 function VisualizationPanel() {
-	const { connectionState, isMuted } = useAudioStore();
+	const { connectionState, isMuted } = useAppStore();
 	const isConnected = connectionState === ConnectionState.CONNECTED;
 	const isConnecting = connectionState === ConnectionState.CONNECTING;
 	const agentState = "talking";

@@ -30,7 +30,7 @@ import {
 	AVAILABLE_TOPICS,
 } from "@/lib/constants";
 import SidebarHeader from "./sidebar-header";
-import { useSettingStore } from "@/store/settingStore";
+import { useAppStore } from "@/store/mainStore";
 
 function SectionLabel({
 	icon: Icon,
@@ -66,7 +66,7 @@ function LeftSidebar() {
 		voice,
 		setSkillLevel,
 		skillLevel,
-	} = useSettingStore();
+	} = useAppStore();
 
 	return (
 		<aside className="flex h-full w-full flex-col bg-sidebar text-sidebar-foreground">

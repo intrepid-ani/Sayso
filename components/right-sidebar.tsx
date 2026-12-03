@@ -13,10 +13,10 @@ import {
 
 import { cleanText } from "@/lib/utils";
 import SidebarHeader from "./sidebar-header";
-import { useAudioStore } from "@/store/audioStore";
+import { useAppStore } from "@/store/mainStore";
 
 function RightSidebar() {
-	const { transcripts: items } = useAudioStore();
+	const { transcripts: items } = useAppStore();
 
 	return (
 		<aside className="flex h-full w-full flex-col bg-sidebar text-sidebar-foreground">
